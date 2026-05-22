@@ -7,8 +7,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 /* ─── RESET & TOKENS ─── */
+
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
   --bg:#F4F5F7;--surface:#FFFFFF;--surface2:#F9FAFB;--border:#E5E7EB;--border2:#D1D5DB;
@@ -566,9 +568,16 @@ img{display:block;max-width:100%}
 
 <script>
 // ══════════════════════════════════════════════
-//  STATE & STORAGE
+//  SUPABASE
 // ══════════════════════════════════════════════
-let records = JSON.parse(localStorage.getItem('sp-records') || '[]');
+const SUPABASE_URL = 'https://bqhreyktcuawxnvllonh.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJxaHJleWt0Y3Vhd3hudmxsb25oIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkzOTg3MTgsImV4cCI6MjA5NDk3NDcxOH0.ENJo_2385nZMYT698DB5G1I6zcSyF4D6MuFK4po0UDA';
+const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+// ══════════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════════
+let records = [];
 let shopList = JSON.parse(localStorage.getItem('sp-shop') || '[]');
 let dashChartInst = null, catChartInst = null, modalChartInst = null, cmpChartInst = null;
 
@@ -576,9 +585,26 @@ const CATS = ['🥩 Carnes','🐟 Peixes e Frutos do Mar','🥦 Hortifruti','�
 const CAT_COLORS = ['#EF4444','#F59E0B','#10B981','#3B82F6','#8B5CF6','#EC4899','#14B8A6','#F97316','#6366F1','#06B6D4','#84CC16','#6B7280'];
 const STORE_PALETTE = ['#3B82F6','#8B5CF6','#10B981','#F59E0B','#EF4444','#EC4899','#14B8A6','#F97316','#6366F1','#06B6D4'];
 
-function save() {
-  localStorage.setItem('sp-records', JSON.stringify(records));
+function saveShopList() {
   localStorage.setItem('sp-shop', JSON.stringify(shopList));
+}
+
+async function loadRecords() {
+  console.log('🔄 SmartPrice: carregando dados do Supabase...');
+  try {
+    const { data, error } = await supabase
+      .from('prices')
+      .select('*')
+      .order('date', { ascending: true });
+    if (error) throw error;
+    records = data || [];
+    console.log(`✅ SmartPrice: ${records.length} registros carregados.`);
+    updateAutocomplete();
+    renderDashboard();
+    renderHistory();
+  } catch (err) {
+    console.error('❌ SmartPrice: erro ao carregar dados:', err.message);
+  }
 }
 
 // ══════════════════════════════════════════════
@@ -666,7 +692,7 @@ if(localStorage.getItem('sp-theme')==='dark') { document.documentElement.dataset
 // ══════════════════════════════════════════════
 document.addEventListener('DOMContentLoaded', () => {
   R('f-date').value = new Date().toISOString().split('T')[0];
-  updateAutocomplete();
+  loadRecords();
 });
 
 function updateAutocomplete() {
@@ -708,7 +734,7 @@ function updatePreview() {
 R('f-qty').addEventListener('input', updatePreview);
 R('f-product').addEventListener('input', updatePreview);
 
-function saveRecord() {
+async function saveRecord() {
   const product  = R('f-product').value.trim();
   const category = R('f-category').value;
   const brand    = R('f-brand').value.trim();
@@ -727,15 +753,36 @@ function saveRecord() {
     setTimeout(()=>fb.style.display='none',4000); return;
   }
 
-  records.push({ id:Date.now(), product, category, brand, qty, unit, price, date, store, city, obs });
-  save(); updateAutocomplete(); updatePreview();
-  fb.className='feedback success'; fb.style.display='flex';
-  fb.innerHTML=`<i class="fa-solid fa-circle-check"></i> <strong>${product}</strong> registrado com sucesso no ${store} por ${fmt(price)}!`;
-  setTimeout(()=>fb.style.display='none',4000);
+  // Show loading state
+  fb.className='feedback'; fb.style.display='flex'; fb.style.background='var(--bg)'; fb.style.color='var(--text2)';
+  fb.innerHTML='<i class="fa-solid fa-spinner fa-spin"></i> Salvando...';
 
-  // Reset partial
-  R('f-product').value=''; R('f-price').value=''; R('f-qty').value=''; R('f-obs').value=''; R('f-brand').value='';
-  R('pricePreview').style.display='none';
+  try {
+    const { data, error } = await supabase
+      .from('prices')
+      .insert([{ product, category, brand, qty, unit, price, date, store, city, obs }])
+      .select()
+      .single();
+    if (error) throw error;
+
+    records.push(data);
+    console.log('✅ SmartPrice: registro salvo:', data.id);
+    updateAutocomplete(); updatePreview();
+    fb.className='feedback success'; fb.style.display='flex'; fb.style.background=''; fb.style.color='';
+    fb.innerHTML=`<i class="fa-solid fa-circle-check"></i> <strong>${product}</strong> registrado com sucesso no ${store} por ${fmt(price)}!`;
+    setTimeout(()=>fb.style.display='none',4000);
+
+    // Reset partial
+    R('f-product').value=''; R('f-price').value=''; R('f-qty').value=''; R('f-obs').value=''; R('f-brand').value='';
+    R('pricePreview').style.display='none';
+
+    renderDashboard(); renderHistory();
+  } catch (err) {
+    console.error('❌ SmartPrice: erro ao salvar:', err.message);
+    fb.className='feedback error'; fb.style.display='flex'; fb.style.background=''; fb.style.color='';
+    fb.innerHTML=`<i class="fa-solid fa-circle-exclamation"></i> Erro ao salvar: ${err.message}`;
+    setTimeout(()=>fb.style.display='none',5000);
+  }
 }
 
 function resetForm() {
@@ -959,10 +1006,18 @@ function updateHistFilters() {
   setOpts('hBrand', brands(), 'Todas as marcas');
 }
 
-function deleteRecord(id) {
+async function deleteRecord(id) {
   if(!confirm('Remover este registro?')) return;
-  records = records.filter(r=>r.id!==id);
-  save(); renderHistory(); renderDashboard();
+  try {
+    const { error } = await supabase.from('prices').delete().eq('id', id);
+    if (error) throw error;
+    records = records.filter(r=>r.id!==id);
+    console.log('✅ SmartPrice: registro removido:', id);
+    renderHistory(); renderDashboard();
+  } catch (err) {
+    console.error('❌ SmartPrice: erro ao remover:', err.message);
+    alert('Erro ao remover registro: ' + err.message);
+  }
 }
 
 function exportCSV() {
@@ -1101,10 +1156,8 @@ function addToShopList() {
   const existing = shopList.find(i=>i.product===product);
   if(existing) existing.qty+=qty;
   else shopList.push({product,qty});
-  save(); renderShopItems();
+  saveShopList(); renderShopItems();
 }
-
-function clearShoppingList() { shopList=[]; save(); renderShopItems(); }
 
 function renderShopItems() {
   const container = R('shopItems');
@@ -1161,10 +1214,9 @@ function renderShopItems() {
   `;
 }
 
-function removeShopItem(i) { shopList.splice(i,1); save(); renderShopItems(); }
-
-// ══════════════════════════════════════════════
-//  INSIGHTS
+function removeShopItem(i) { shopList.splice(i,1); saveShopList(); renderShopItems(); }
+function clearShoppingList() { shopList=[]; saveShopList(); renderShopItems(); }
+function addToShopList() {
 // ══════════════════════════════════════════════
 function renderInsights() {
   const container = R('insightsContent');
@@ -1230,43 +1282,49 @@ function renderInsights() {
 // ══════════════════════════════════════════════
 //  SAMPLE DATA
 // ══════════════════════════════════════════════
-function loadSampleData() {
+async function loadSampleData() {
   if(records.length && !confirm('Isso adicionará dados de exemplo ao histórico existente. Continuar?')) return;
   const sample = [
-    {id:1, product:'Frango Inteiro', category:'🥩 Carnes', brand:'Sadia', qty:1, unit:'kg', price:12.99, date:'2025-01-10', store:'Atacadão', city:'São Paulo', obs:''},
-    {id:2, product:'Frango Inteiro', category:'🥩 Carnes', brand:'Sadia', qty:1, unit:'kg', price:11.49, date:'2025-02-05', store:'Atacadão', city:'São Paulo', obs:'promoção'},
-    {id:3, product:'Frango Inteiro', category:'🥩 Carnes', brand:'Sadia', qty:1, unit:'kg', price:13.80, date:'2025-03-12', store:'Extra', city:'São Paulo', obs:''},
-    {id:4, product:'Frango Inteiro', category:'🥩 Carnes', brand:'Sadia', qty:1, unit:'kg', price:14.50, date:'2025-04-20', store:'Atacadão', city:'São Paulo', obs:''},
-    {id:5, product:'Frango Inteiro', category:'🥩 Carnes', brand:'Seara', qty:1, unit:'kg', price:12.20, date:'2025-04-20', store:'Assaí', city:'São Paulo', obs:''},
-    {id:6, product:'Arroz Tipo 1', category:'🛒 Mercearia', brand:'Camil', qty:5, unit:'kg', price:22.90, date:'2025-01-15', store:'Extra', city:'São Paulo', obs:''},
-    {id:7, product:'Arroz Tipo 1', category:'🛒 Mercearia', brand:'Camil', qty:5, unit:'kg', price:24.50, date:'2025-02-20', store:'Extra', city:'São Paulo', obs:''},
-    {id:8, product:'Arroz Tipo 1', category:'🛒 Mercearia', brand:'Camil', qty:5, unit:'kg', price:21.99, date:'2025-03-08', store:'Atacadão', city:'São Paulo', obs:''},
-    {id:9, product:'Arroz Tipo 1', category:'🛒 Mercearia', brand:'Camil', qty:5, unit:'kg', price:26.00, date:'2025-04-25', store:'Extra', city:'São Paulo', obs:'alta de preços'},
-    {id:10, product:'Feijão Carioca', category:'🛒 Mercearia', brand:'Kicaldo', qty:1, unit:'kg', price:8.99, date:'2025-01-10', store:'Assaí', city:'Campinas', obs:''},
-    {id:11, product:'Feijão Carioca', category:'🛒 Mercearia', brand:'Kicaldo', qty:1, unit:'kg', price:9.49, date:'2025-02-15', store:'Assaí', city:'Campinas', obs:''},
-    {id:12, product:'Feijão Carioca', category:'🛒 Mercearia', brand:'Kicaldo', qty:1, unit:'kg', price:7.99, date:'2025-03-20', store:'Atacadão', city:'Campinas', obs:'oferta'},
-    {id:13, product:'Leite Integral', category:'🥛 Laticínios', brand:'Italac', qty:1, unit:'L', price:4.29, date:'2025-01-05', store:'Extra', city:'São Paulo', obs:''},
-    {id:14, product:'Leite Integral', category:'🥛 Laticínios', brand:'Italac', qty:1, unit:'L', price:4.59, date:'2025-02-10', store:'Extra', city:'São Paulo', obs:''},
-    {id:15, product:'Leite Integral', category:'🥛 Laticínios', brand:'Italac', qty:1, unit:'L', price:3.99, date:'2025-03-15', store:'Atacadão', city:'São Paulo', obs:'caixa c/ 12'},
-    {id:16, product:'Picanha Bovina', category:'🥩 Carnes', brand:'Friboi', qty:1, unit:'kg', price:74.90, date:'2025-01-20', store:'Atacadão', city:'São Paulo', obs:''},
-    {id:17, product:'Picanha Bovina', category:'🥩 Carnes', brand:'Friboi', qty:1, unit:'kg', price:79.90, date:'2025-03-01', store:'Atacadão', city:'São Paulo', obs:''},
-    {id:18, product:'Picanha Bovina', category:'🥩 Carnes', brand:'Friboi', qty:1, unit:'kg', price:68.90, date:'2025-03-25', store:'Assaí', city:'São Paulo', obs:'promoção fim de semana'},
-    {id:19, product:'Óleo de Soja', category:'🛒 Mercearia', brand:'Liza', qty:0.9, unit:'L', price:5.49, date:'2025-01-12', store:'Extra', city:'São Paulo', obs:''},
-    {id:20, product:'Óleo de Soja', category:'🛒 Mercearia', brand:'Liza', qty:0.9, unit:'L', price:5.99, date:'2025-02-22', store:'Extra', city:'São Paulo', obs:''},
-    {id:21, product:'Óleo de Soja', category:'🛒 Mercearia', brand:'Liza', qty:0.9, unit:'L', price:4.99, date:'2025-04-10', store:'Atacadão', city:'São Paulo', obs:''},
-    {id:22, product:'Detergente Neutro', category:'🧼 Limpeza', brand:'Ypê', qty:1, unit:'un', price:2.49, date:'2025-01-08', store:'Extra', city:'São Paulo', obs:''},
-    {id:23, product:'Detergente Neutro', category:'🧼 Limpeza', brand:'Ypê', qty:1, unit:'un', price:2.29, date:'2025-03-14', store:'Assaí', city:'São Paulo', obs:''},
+    {product:'Frango Inteiro', category:'🥩 Carnes', brand:'Sadia', qty:1, unit:'kg', price:12.99, date:'2025-01-10', store:'Atacadão', city:'São Paulo', obs:''},
+    {product:'Frango Inteiro', category:'🥩 Carnes', brand:'Sadia', qty:1, unit:'kg', price:11.49, date:'2025-02-05', store:'Atacadão', city:'São Paulo', obs:'promoção'},
+    {product:'Frango Inteiro', category:'🥩 Carnes', brand:'Sadia', qty:1, unit:'kg', price:13.80, date:'2025-03-12', store:'Extra', city:'São Paulo', obs:''},
+    {product:'Frango Inteiro', category:'🥩 Carnes', brand:'Sadia', qty:1, unit:'kg', price:14.50, date:'2025-04-20', store:'Atacadão', city:'São Paulo', obs:''},
+    {product:'Frango Inteiro', category:'🥩 Carnes', brand:'Seara', qty:1, unit:'kg', price:12.20, date:'2025-04-20', store:'Assaí', city:'São Paulo', obs:''},
+    {product:'Arroz Tipo 1', category:'🛒 Mercearia', brand:'Camil', qty:5, unit:'kg', price:22.90, date:'2025-01-15', store:'Extra', city:'São Paulo', obs:''},
+    {product:'Arroz Tipo 1', category:'🛒 Mercearia', brand:'Camil', qty:5, unit:'kg', price:24.50, date:'2025-02-20', store:'Extra', city:'São Paulo', obs:''},
+    {product:'Arroz Tipo 1', category:'🛒 Mercearia', brand:'Camil', qty:5, unit:'kg', price:21.99, date:'2025-03-08', store:'Atacadão', city:'São Paulo', obs:''},
+    {product:'Arroz Tipo 1', category:'🛒 Mercearia', brand:'Camil', qty:5, unit:'kg', price:26.00, date:'2025-04-25', store:'Extra', city:'São Paulo', obs:'alta de preços'},
+    {product:'Feijão Carioca', category:'🛒 Mercearia', brand:'Kicaldo', qty:1, unit:'kg', price:8.99, date:'2025-01-10', store:'Assaí', city:'Campinas', obs:''},
+    {product:'Feijão Carioca', category:'🛒 Mercearia', brand:'Kicaldo', qty:1, unit:'kg', price:9.49, date:'2025-02-15', store:'Assaí', city:'Campinas', obs:''},
+    {product:'Feijão Carioca', category:'🛒 Mercearia', brand:'Kicaldo', qty:1, unit:'kg', price:7.99, date:'2025-03-20', store:'Atacadão', city:'Campinas', obs:'oferta'},
+    {product:'Leite Integral', category:'🥛 Laticínios', brand:'Italac', qty:1, unit:'L', price:4.29, date:'2025-01-05', store:'Extra', city:'São Paulo', obs:''},
+    {product:'Leite Integral', category:'🥛 Laticínios', brand:'Italac', qty:1, unit:'L', price:4.59, date:'2025-02-10', store:'Extra', city:'São Paulo', obs:''},
+    {product:'Leite Integral', category:'🥛 Laticínios', brand:'Italac', qty:1, unit:'L', price:3.99, date:'2025-03-15', store:'Atacadão', city:'São Paulo', obs:'caixa c/ 12'},
+    {product:'Picanha Bovina', category:'🥩 Carnes', brand:'Friboi', qty:1, unit:'kg', price:74.90, date:'2025-01-20', store:'Atacadão', city:'São Paulo', obs:''},
+    {product:'Picanha Bovina', category:'🥩 Carnes', brand:'Friboi', qty:1, unit:'kg', price:79.90, date:'2025-03-01', store:'Atacadão', city:'São Paulo', obs:''},
+    {product:'Picanha Bovina', category:'🥩 Carnes', brand:'Friboi', qty:1, unit:'kg', price:68.90, date:'2025-03-25', store:'Assaí', city:'São Paulo', obs:'promoção fim de semana'},
+    {product:'Óleo de Soja', category:'🛒 Mercearia', brand:'Liza', qty:0.9, unit:'L', price:5.49, date:'2025-01-12', store:'Extra', city:'São Paulo', obs:''},
+    {product:'Óleo de Soja', category:'🛒 Mercearia', brand:'Liza', qty:0.9, unit:'L', price:5.99, date:'2025-02-22', store:'Extra', city:'São Paulo', obs:''},
+    {product:'Óleo de Soja', category:'🛒 Mercearia', brand:'Liza', qty:0.9, unit:'L', price:4.99, date:'2025-04-10', store:'Atacadão', city:'São Paulo', obs:''},
+    {product:'Detergente Neutro', category:'🧼 Limpeza', brand:'Ypê', qty:1, unit:'un', price:2.49, date:'2025-01-08', store:'Extra', city:'São Paulo', obs:''},
+    {product:'Detergente Neutro', category:'🧼 Limpeza', brand:'Ypê', qty:1, unit:'un', price:2.29, date:'2025-03-14', store:'Assaí', city:'São Paulo', obs:''},
   ];
-  sample.forEach(s=>{ s.id=Date.now()+Math.random()*10000|0; records.push(s); });
-  save(); updateAutocomplete();
-  renderDashboard();
-  alert(`✅ ${sample.length} registros de exemplo adicionados! Explore o Dashboard e o Histórico.`);
+  try {
+    const { data, error } = await supabase.from('prices').insert(sample).select();
+    if (error) throw error;
+    records = records.concat(data);
+    console.log(`✅ SmartPrice: ${data.length} registros de exemplo inseridos.`);
+    updateAutocomplete(); renderDashboard(); renderHistory();
+    alert(`✅ ${data.length} registros de exemplo adicionados! Explore o Dashboard e o Histórico.`);
+  } catch (err) {
+    console.error('❌ SmartPrice: erro ao inserir exemplos:', err.message);
+    alert('Erro ao inserir dados de exemplo: ' + err.message);
+  }
 }
 
 // ══════════════════════════════════════════════
-//  INIT
+//  INIT — dados carregados via loadRecords() no DOMContentLoaded
 // ══════════════════════════════════════════════
-renderDashboard();
 </script>
 </body>
 </html>
