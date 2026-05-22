@@ -7,7 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet"/>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"/>
 <style>
 /* ─── RESET & TOKENS ─── */
 
@@ -305,7 +306,6 @@ img{display:block;max-width:100%}
 </head>
 <body>
 
-<!-- SIDEBAR -->
 <aside class="sidebar" id="sidebar">
   <div class="sidebar-logo">
     <div class="logo-mark">SP</div>
@@ -334,20 +334,16 @@ img{display:block;max-width:100%}
   </div>
 </aside>
 
-<!-- OVERLAY -->
 <div class="overlay" id="overlay" onclick="closeSidebar()"></div>
 
-<!-- MOBILE TOPBAR -->
 <header class="topbar">
   <button class="icon-btn" id="menuBtn" onclick="toggleSidebar()" aria-label="Menu"><i class="fa-solid fa-bars"></i></button>
   <div class="topbar-logo">SmartPrice</div>
   <button class="icon-btn" onclick="toggleTheme()" aria-label="Tema"><i class="fa-solid fa-moon" id="themeIcoMobile"></i></button>
 </header>
 
-<!-- MAIN -->
 <main class="main" id="mainContent">
 
-  <!-- ═══════════ DASHBOARD ═══════════ -->
   <div class="page active" id="page-dashboard">
     <div class="page-hd">
       <div><h1>Dashboard <span style="font-family:'Instrument Serif';font-style:italic;background:linear-gradient(135deg,var(--accent),var(--accent2));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text">Inteligente</span></h1><p>Visão geral dos seus preços e economia</p></div>
@@ -388,7 +384,6 @@ img{display:block;max-width:100%}
     </div>
   </div>
 
-  <!-- ═══════════ ADD ═══════════ -->
   <div class="page" id="page-add">
     <div class="page-hd">
       <div><h1>Registrar Preço</h1><p>Adicione um novo produto ao seu histórico</p></div>
@@ -474,7 +469,6 @@ img{display:block;max-width:100%}
     </div>
   </div>
 
-  <!-- ═══════════ HISTORY ═══════════ -->
   <div class="page" id="page-history">
     <div class="page-hd">
       <div><h1>Histórico de Preços</h1><p id="histCount">0 registros</p></div>
@@ -505,7 +499,6 @@ img{display:block;max-width:100%}
     </div>
   </div>
 
-  <!-- ═══════════ COMPARE ═══════════ -->
   <div class="page" id="page-compare">
     <div class="page-hd"><div><h1>Comparador de Mercados</h1><p>Veja onde o mesmo produto está mais barato</p></div></div>
     <div class="card" style="max-width:500px;margin-bottom:20px">
@@ -521,7 +514,6 @@ img{display:block;max-width:100%}
     </div>
   </div>
 
-  <!-- ═══════════ SHOPPING ═══════════ -->
   <div class="page" id="page-shopping">
     <div class="page-hd"><div><h1>Lista Inteligente de Compras</h1><p>Encontre a combinação mais econômica de mercados</p></div></div>
     <div class="grid-2" style="align-items:start">
@@ -544,7 +536,6 @@ img{display:block;max-width:100%}
     </div>
   </div>
 
-  <!-- ═══════════ INSIGHTS ═══════════ -->
   <div class="page" id="page-insights">
     <div class="page-hd"><div><h1>Insights de Economia</h1><p>Análise automática dos seus dados de preços</p></div></div>
     <div id="insightsContent"></div>
@@ -552,7 +543,6 @@ img{display:block;max-width:100%}
 
 </main>
 
-<!-- PRODUCT DETAIL MODAL -->
 <div class="modal-overlay hidden" id="detailModal" onclick="handleModalClick(event)">
   <div class="modal">
     <div class="modal-hd">
@@ -572,7 +562,16 @@ img{display:block;max-width:100%}
 // ══════════════════════════════════════════════
 const SUPABASE_URL = 'https://bqhreyktcuawxnvllonh.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJxaHJleWt0Y3Vhd3hudmxsb25oIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkzOTg3MTgsImV4cCI6MjA5NDk3NDcxOH0.ENJo_2385nZMYT698DB5G1I6zcSyF4D6MuFK4po0UDA';
-const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+let db = null;
+try {
+  const _supa = window.supabase || window.supabaseJs;
+  if (!_supa) throw new Error('Supabase CDN não carregou');
+  db = _supa.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  console.log('✅ Supabase inicializado com sucesso');
+} catch(e) {
+  console.error('❌ Erro ao inicializar Supabase:', e.message);
+}
 
 // ══════════════════════════════════════════════
 //  STATE
@@ -590,9 +589,10 @@ function saveShopList() {
 }
 
 async function loadRecords() {
+  if (!db) { console.error('❌ Supabase não inicializado'); renderDashboard(); return; }
   console.log('🔄 SmartPrice: carregando dados do Supabase...');
   try {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('prices')
       .select('*')
       .order('date', { ascending: true });
@@ -601,7 +601,6 @@ async function loadRecords() {
     console.log(`✅ SmartPrice: ${records.length} registros carregados.`);
     updateAutocomplete();
     renderDashboard();
-    renderHistory();
   } catch (err) {
     console.error('❌ SmartPrice: erro ao carregar dados:', err.message);
   }
@@ -690,10 +689,8 @@ if(localStorage.getItem('sp-theme')==='dark') { document.documentElement.dataset
 // ══════════════════════════════════════════════
 //  ADD FORM
 // ══════════════════════════════════════════════
-document.addEventListener('DOMContentLoaded', () => {
-  R('f-date').value = new Date().toISOString().split('T')[0];
-  loadRecords();
-});
+R('f-date').value = new Date().toISOString().split('T')[0];
+loadRecords();
 
 function updateAutocomplete() {
   const setDL = (id, items) => { R(id).innerHTML = items.map(v=>`<option value="${v}">`).join(''); };
@@ -754,11 +751,12 @@ async function saveRecord() {
   }
 
   // Show loading state
+  if (!db) { fb.className='feedback error'; fb.style.display='flex'; fb.innerHTML='<i class="fa-solid fa-circle-exclamation"></i> Erro: Supabase não conectado. Recarregue a página.'; return; }
   fb.className='feedback'; fb.style.display='flex'; fb.style.background='var(--bg)'; fb.style.color='var(--text2)';
   fb.innerHTML='<i class="fa-solid fa-spinner fa-spin"></i> Salvando...';
 
   try {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('prices')
       .insert([{ product, category, brand, qty, unit, price, date, store, city, obs }])
       .select()
@@ -1009,7 +1007,7 @@ function updateHistFilters() {
 async function deleteRecord(id) {
   if(!confirm('Remover este registro?')) return;
   try {
-    const { error } = await supabase.from('prices').delete().eq('id', id);
+    const { error } = await db.from('prices').delete().eq('id', id);
     if (error) throw error;
     records = records.filter(r=>r.id!==id);
     console.log('✅ SmartPrice: registro removido:', id);
@@ -1216,7 +1214,7 @@ function renderShopItems() {
 
 function removeShopItem(i) { shopList.splice(i,1); saveShopList(); renderShopItems(); }
 function clearShoppingList() { shopList=[]; saveShopList(); renderShopItems(); }
-function addToShopList() {
+
 // ══════════════════════════════════════════════
 function renderInsights() {
   const container = R('insightsContent');
@@ -1310,7 +1308,7 @@ async function loadSampleData() {
     {product:'Detergente Neutro', category:'🧼 Limpeza', brand:'Ypê', qty:1, unit:'un', price:2.29, date:'2025-03-14', store:'Assaí', city:'São Paulo', obs:''},
   ];
   try {
-    const { data, error } = await supabase.from('prices').insert(sample).select();
+    const { data, error } = await db.from('prices').insert(sample).select();
     if (error) throw error;
     records = records.concat(data);
     console.log(`✅ SmartPrice: ${data.length} registros de exemplo inseridos.`);
